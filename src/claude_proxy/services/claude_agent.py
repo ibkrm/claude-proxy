@@ -68,30 +68,23 @@ class ClaudeAgent:
             # Combine all messages into a single prompt
             prompt = self._messages_to_prompt(messages, system)
 
-            # Configure agent options
-            options = ClaudeAgentOptions(
-                system_prompt=system or "",
-                max_turns=10,  # Allow multi-step reasoning
-            )
+            from pathlib import Path
+
+            # Build agent options configuration once
+            options_kwargs: dict[str, Any] = {
+                "system_prompt": system or "",
+                "max_turns": 10,  # Allow multi-step reasoning
+            }
 
             # Add tools if specified
             if allowed_tools:
-                options = ClaudeAgentOptions(
-                    system_prompt=system or "",
-                    max_turns=10,
-                    allowed_tools=allowed_tools,
-                )
+                options_kwargs["allowed_tools"] = allowed_tools
 
             # Set working directory if provided
             if working_dir:
-                from pathlib import Path
+                options_kwargs["cwd"] = Path(working_dir)
 
-                options = ClaudeAgentOptions(
-                    system_prompt=system or "",
-                    max_turns=10,
-                    allowed_tools=allowed_tools if allowed_tools else None,
-                    cwd=Path(working_dir),
-                )
+            options = ClaudeAgentOptions(**options_kwargs)
 
             logger.info(
                 "Agent query initiated",
@@ -146,9 +139,9 @@ class ClaudeAgent:
                 elif isinstance(message, str):
                     response_text += message
 
-                # Track usage (SDK may not provide this, so we estimate)
-                usage_stats["input_tokens"] += len(prompt.split())
-                usage_stats["output_tokens"] += len(response_text.split())
+            # Track usage after processing all messages (SDK may not provide this, so we estimate)
+            usage_stats["input_tokens"] = len(prompt.split())
+            usage_stats["output_tokens"] = len(response_text.split())
 
             logger.info(
                 "Agent response completed",

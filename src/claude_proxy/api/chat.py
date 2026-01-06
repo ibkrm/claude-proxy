@@ -84,30 +84,35 @@ async def _non_stream_completion(
     """
     agent = ClaudeAgent()
 
-    # create_message is now an async generator, collect the single response
-    async for response in agent.create_message(
-        messages=claude_request["messages"],
-        model=claude_request["model"],
-        max_tokens=claude_request["max_tokens"],
-        system=claude_request.get("system"),
-        temperature=claude_request.get("temperature"),
-        top_p=claude_request.get("top_p"),
-        stream=False,
-    ):
-        # Transform response back to OpenAI format
-        openai_response = transformer.transform_response_claude_to_openai(response, original_model)
+    try:
+        # create_message is now an async generator, collect the single response
+        async for response in agent.create_message(
+            messages=claude_request["messages"],
+            model=claude_request["model"],
+            max_tokens=claude_request["max_tokens"],
+            system=claude_request.get("system"),
+            temperature=claude_request.get("temperature"),
+            top_p=claude_request.get("top_p"),
+            stream=False,
+        ):
+            # Transform response back to OpenAI format
+            openai_response = transformer.transform_response_claude_to_openai(
+                response, original_model
+            )
 
-        logger.info(
-            "Chat completion success",
-            model=original_model,
-            prompt_tokens=openai_response.usage.prompt_tokens,
-            completion_tokens=openai_response.usage.completion_tokens,
-        )
+            logger.info(
+                "Chat completion success",
+                model=original_model,
+                prompt_tokens=openai_response.usage.prompt_tokens,
+                completion_tokens=openai_response.usage.completion_tokens,
+            )
 
-        return openai_response
+            return openai_response
 
-    # Should never reach here, but satisfy type checker
-    raise AnthropicAPIError("No response received from agent")
+        # Should never reach here, but satisfy type checker
+        raise AnthropicAPIError("No response received from agent")
+    finally:
+        await agent.close()
 
 
 async def _stream_completion(
@@ -131,57 +136,60 @@ async def _stream_completion(
         chunk_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
 
         try:
-            # create_message is now an async generator
-            async for chunk in agent.create_message(
-                messages=claude_request["messages"],
-                model=claude_request["model"],
-                max_tokens=claude_request["max_tokens"],
-                system=claude_request.get("system"),
-                temperature=claude_request.get("temperature"),
-                top_p=claude_request.get("top_p"),
-                stream=True,
-            ):
-                openai_chunk = transformer.transform_stream_chunk_claude_to_openai(
-                    chunk, original_model, chunk_id
-                )
-                yield f"data: {json.dumps(openai_chunk)}\n\n"
+            try:
+                # create_message is now an async generator
+                async for chunk in agent.create_message(
+                    messages=claude_request["messages"],
+                    model=claude_request["model"],
+                    max_tokens=claude_request["max_tokens"],
+                    system=claude_request.get("system"),
+                    temperature=claude_request.get("temperature"),
+                    top_p=claude_request.get("top_p"),
+                    stream=True,
+                ):
+                    openai_chunk = transformer.transform_stream_chunk_claude_to_openai(
+                        chunk, original_model, chunk_id
+                    )
+                    yield f"data: {json.dumps(openai_chunk)}\n\n"
 
-            # Send final chunk
-            final_chunk = transformer.transform_stream_end_chunk(original_model, chunk_id)
-            yield f"data: {json.dumps(final_chunk)}\n\n"
-            yield "data: [DONE]\n\n"
+                # Send final chunk
+                final_chunk = transformer.transform_stream_end_chunk(original_model, chunk_id)
+                yield f"data: {json.dumps(final_chunk)}\n\n"
+                yield "data: [DONE]\n\n"
 
-            logger.info("Streaming completion success", model=original_model)
+                logger.info("Streaming completion success", model=original_model)
 
-        except AuthenticationError as e:
-            error_chunk = {
-                "error": {
-                    "message": str(e),
-                    "type": "authentication_error",
-                    "code": "auth_failed",
+            except AuthenticationError as e:
+                error_chunk = {
+                    "error": {
+                        "message": str(e),
+                        "type": "authentication_error",
+                        "code": "auth_failed",
+                    }
                 }
-            }
-            yield f"data: {json.dumps(error_chunk)}\n\n"
+                yield f"data: {json.dumps(error_chunk)}\n\n"
 
-        except RateLimitError as e:
-            error_chunk = {
-                "error": {
-                    "message": str(e),
-                    "type": "rate_limit_error",
-                    "code": "rate_limit_exceeded",
+            except RateLimitError as e:
+                error_chunk = {
+                    "error": {
+                        "message": str(e),
+                        "type": "rate_limit_error",
+                        "code": "rate_limit_exceeded",
+                    }
                 }
-            }
-            yield f"data: {json.dumps(error_chunk)}\n\n"
+                yield f"data: {json.dumps(error_chunk)}\n\n"
 
-        except Exception as e:
-            logger.exception("Streaming error", error=str(e))
-            error_chunk = {
-                "error": {
-                    "message": "Internal server error",
-                    "type": "internal_error",
+            except Exception as e:
+                logger.exception("Streaming error", error=str(e))
+                error_chunk = {
+                    "error": {
+                        "message": "Internal server error",
+                        "type": "internal_error",
+                    }
                 }
-            }
-            yield f"data: {json.dumps(error_chunk)}\n\n"
+                yield f"data: {json.dumps(error_chunk)}\n\n"
+        finally:
+            await agent.close()
 
     return StreamingResponse(
         stream_generator(),
