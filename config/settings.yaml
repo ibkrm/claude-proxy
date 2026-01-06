@@ -1,0 +1,26 @@
+# Claude Proxy Configuration
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 1
+  reload: false
+
+anthropic:
+  api_key_env: "ANTHROPIC_API_KEY"
+  base_url: "https://api.anthropic.com"
+  timeout: 120
+  max_retries: 3
+  retry_on_timeout: true
+
+models:
+  claude_4_5_sonnet: "claude-sonnet-4-5-20250514"
+  claude_4_5_opus: "claude-opus-4-5-20250514"
+  claude_4_5_haiku: "claude-haiku-4-5-20250514"
+
+logging:
+  level: "INFO"
+  format: "json"
+  include_request_body: true
+  include_response_body: false
+  redact_headers: ["authorization", "x-api-key"]
